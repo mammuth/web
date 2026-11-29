@@ -4,30 +4,30 @@ import {
   useGetMatchingSpace,
   useRouteQuery,
   useItemsPerPage,
-  useClientService,
   useRouter,
   createFileRouteOptions,
   isSameResource,
   cloneStateObject,
   useMessages,
   useModals,
-  useSpacesStore,
   useConfigStore,
   useExtensionRegistry,
   useVaultStore,
   useResourcesStore,
   encryptResourcePathsForServer,
   useDeleteWorker,
-  publishResourcesChanged
+  publishResourcesChanged,
+  eventBus
 } from '@opencloud-eu/web-pkg'
 import { Resource, SpaceResource, dirname } from '@opencloud-eu/web-client'
-import { isFolderAbove } from '../../helpers/isFolderAbove'
+import { isFolderAbove } from '../../helpers/path'
 import { computed, ref, unref } from 'vue'
 import { useGettext } from 'vue3-gettext'
 import { storeToRefs } from 'pinia'
 import { useFileActionsUndoDelete } from './files/useFileActionsUndoDelete'
 import { groupResourcesBySpace } from '../../helpers/resource'
 import { useUndoMessage } from './useUndoMessage'
+import { useSpaceQuotaReload } from '../spaces/useSpaceQuotaReload'
 
 export const useFileActionsDeleteResources = () => {
   const configStore = useConfigStore()
@@ -35,10 +35,9 @@ export const useFileActionsDeleteResources = () => {
   const router = useRouter()
   const language = useGettext()
   const { getMatchingSpace } = useGetMatchingSpace()
+  const { reloadSpaceQuota } = useSpaceQuotaReload()
   const { $gettext, $ngettext } = language
-  const clientService = useClientService()
   const { dispatchModal } = useModals()
-  const spacesStore = useSpacesStore()
   const { createUndoOperationId, showUndoMessage } = useUndoMessage()
   const { startWorker } = useDeleteWorker({
     concurrentRequests: configStore.options.concurrentRequests.resourceBatchActions
@@ -255,52 +254,36 @@ export const useFileActionsDeleteResources = () => {
             }
           }
 
-          // after the critical steps above and before the quota reload, which can fail
           if (deletedResources.length) {
             publishResourcesChanged({
               kind: 'deleted',
               space: spaceForDeletion,
               resources: deletedResources
             })
+            /** @deprecated for extensions that still listen to it, use resourcesChangedEventTopic */
+            eventBus.publish('runtime.resource.deleted', deletedResources)
           }
 
-          // Load quota
+          // the open folder is gone, by itself or with a folder above it (e.g. one dragged out of a
+          // folder tree)
+          const goneFolder = deletedResources.find((resource) => {
+            const openFolder = unref(currentFolder)
+            return isSameResource(resource, openFolder) || isFolderAbove(resource, openFolder)
+          })
+          if (goneFolder) {
+            router.push(
+              createFileRouteOptions(spaceForDeletion, {
+                path: dirname(goneFolder.path),
+                fileId: goneFolder.parentFolderId
+              })
+            )
+          }
+
           if (
             isLocationSpacesActive(router, 'files-spaces-generic') &&
             !['public', 'share'].includes(spaceForDeletion?.driveType)
           ) {
-            const graphClient = clientService.graphAuthenticated
-            const updatedSpace = await graphClient.drives.getDrive(unref(resources)[0].storageId)
-            spacesStore.updateSpaceField({
-              id: updatedSpace.id,
-              field: 'spaceQuota',
-              value: updatedSpace.spaceQuota
-            })
-          }
-
-          if (
-            unref(resourcesToDelete).length &&
-            isSameResource(unref(resourcesToDelete)[0], unref(currentFolder))
-          ) {
-            // current folder is being deleted
-            return router.push(
-              createFileRouteOptions(spaceForDeletion, {
-                path: dirname(unref(resourcesToDelete)[0].path),
-                fileId: unref(resourcesToDelete)[0].parentFolderId
-              })
-            )
-          }
-          // the open folder is gone with a folder above it, e.g. one dragged out of a folder tree
-          const deletedAbove = deletedResources.find((resource) =>
-            isFolderAbove(resource, unref(currentFolder))
-          )
-          if (deletedAbove) {
-            return router.push(
-              createFileRouteOptions(spaceForDeletion, {
-                path: dirname(deletedAbove.path),
-                fileId: deletedAbove.parentFolderId
-              })
-            )
+            await reloadSpaceQuota(unref(resources)[0].storageId)
           }
         }
       )
