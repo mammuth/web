@@ -19,17 +19,17 @@ import {
   isMacOs,
   useClientService,
   useClipboardStore,
-  useGetMatchingSpace,
   useMessages,
   usePasteWorker,
   useResourcesStore,
   useUserStore
 } from '@opencloud-eu/web-pkg'
 import { groupResourcesBySpace } from '../../../helpers/resource'
+import { useGetTransferSourceSpace } from '../../spaces'
 
 export const useFileActionsPaste = () => {
   const clientService = useClientService()
-  const { getMatchingSpace } = useGetMatchingSpace()
+  const { getTransferSourceSpace } = useGetTransferSourceSpace()
   const { $gettext, $ngettext } = useGettext()
   const { showMessage } = useMessages()
   const clipboardStore = useClipboardStore()
@@ -120,7 +120,10 @@ export const useFileActionsPaste = () => {
   }
 
   const handler = async ({ space: targetSpace }: FileActionOptions) => {
-    let resourceSpaceMapping = groupResourcesBySpace(clipboardStore.resources, getMatchingSpace)
+    let resourceSpaceMapping = groupResourcesBySpace(
+      clipboardStore.resources,
+      getTransferSourceSpace
+    )
 
     if (unref(transferType) === TransferType.MOVE && unref(currentFolder)) {
       const targetFolderPath = unref(currentFolder).path
