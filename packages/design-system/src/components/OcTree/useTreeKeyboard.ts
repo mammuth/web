@@ -1,6 +1,6 @@
 import { inject, InjectionKey, MaybeRefOrGetter, nextTick, provide, toValue } from 'vue'
 
-export interface NavTreeItemControls {
+export interface TreeItemControls {
   /** whether the item can have children, folders known to have no subfolders are end nodes */
   isParent: () => boolean
   isExpanded: () => boolean
@@ -8,35 +8,35 @@ export interface NavTreeItemControls {
   collapse: () => void
 }
 
-export interface NavTreeContext {
+export interface TreeContext {
   /** registers the treeitem element of a node, so the keyboard can expand and collapse it */
-  register: (item: HTMLElement, controls: NavTreeItemControls) => void
+  register: (item: HTMLElement, controls: TreeItemControls) => void
   unregister: (item: HTMLElement) => void
   /** gets called when the current location changed, it's the tab stop when tabbing into the tree */
   updateTabStop: () => void
 }
 
-interface NavTreeKeyContext {
+interface TreeKeyContext {
   item: HTMLElement
   items: HTMLElement[]
   index: number
-  itemControls: NavTreeItemControls
+  itemControls: TreeItemControls
 }
 
-const navTreeKey: InjectionKey<NavTreeContext> = Symbol('navTree')
+const treeKey: InjectionKey<TreeContext> = Symbol('ocTree')
 
 function getLevel(item: HTMLElement) {
   return Number(item.getAttribute('aria-level'))
 }
 
 /**
- * Keyboard support of a sidebar nav tree, following the navigation treeview pattern of the WAI-ARIA
+ * Keyboard support of a tree, following the navigation treeview pattern of the WAI-ARIA
  * authoring practices: the arrow keys, Home and End move between the visible items and expand or
  * collapse them, Enter follows the link. The tree is a single tab stop (roving tabindex): the item
  * focused last while the focus is in the tree, otherwise the current location or the first item.
  */
-export function useNavTreeKeyboard({ tree }: { tree: MaybeRefOrGetter<HTMLElement | null> }) {
-  const controls = new Map<HTMLElement, NavTreeItemControls>()
+export function useTreeKeyboard({ tree }: { tree: MaybeRefOrGetter<HTMLElement | null> }) {
+  const controls = new Map<HTMLElement, TreeItemControls>()
   let focusedItem: HTMLElement | null = null
   let isTabStopUpdateScheduled = false
 
@@ -120,7 +120,7 @@ export function useNavTreeKeyboard({ tree }: { tree: MaybeRefOrGetter<HTMLElemen
     return item && controls.has(item) ? item : null
   }
 
-  function expandOrFocusFirstChild({ item, items, index, itemControls }: NavTreeKeyContext) {
+  function expandOrFocusFirstChild({ item, items, index, itemControls }: TreeKeyContext) {
     if (!itemControls.isParent()) {
       return
     }
@@ -134,7 +134,7 @@ export function useNavTreeKeyboard({ tree }: { tree: MaybeRefOrGetter<HTMLElemen
     }
   }
 
-  function collapseOrFocusParent({ item, itemControls }: NavTreeKeyContext) {
+  function collapseOrFocusParent({ item, itemControls }: TreeKeyContext) {
     if (itemControls.isParent() && itemControls.isExpanded()) {
       itemControls.collapse()
       return
@@ -142,7 +142,7 @@ export function useNavTreeKeyboard({ tree }: { tree: MaybeRefOrGetter<HTMLElemen
     focusItem(getParentItem(item))
   }
 
-  const keyHandlers: Record<string, (context: NavTreeKeyContext) => void> = {
+  const keyHandlers: Record<string, (context: TreeKeyContext) => void> = {
     ArrowDown: ({ items, index }) => focusItem(items[index + 1]),
     ArrowUp: ({ items, index }) => focusItem(items[index - 1]),
     Home: ({ items }) => focusItem(items[0]),
@@ -187,7 +187,7 @@ export function useNavTreeKeyboard({ tree }: { tree: MaybeRefOrGetter<HTMLElemen
     updateTabStop()
   }
 
-  provide(navTreeKey, {
+  provide(treeKey, {
     register(item, itemControls) {
       controls.set(item, itemControls)
       updateTabStop()
@@ -222,6 +222,6 @@ export function useNavTreeKeyboard({ tree }: { tree: MaybeRefOrGetter<HTMLElemen
   return { onKeydown, onFocusin, onFocusout }
 }
 
-export function useNavTreeContext() {
-  return inject(navTreeKey)
+export function useTreeContext() {
+  return inject(treeKey)
 }

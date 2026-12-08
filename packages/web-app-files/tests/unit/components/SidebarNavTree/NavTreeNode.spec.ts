@@ -22,7 +22,8 @@ import { moveFileActionExtensionId } from '../../../../src/composables/extension
 import type { MoveResourcesOptions } from '../../../../src/composables/resourcesMove'
 import { useSidebarNavTreeStore } from '../../../../src/composables/piniaStores'
 import { useNavTreeSync } from '../../../../src/composables/sidebarNavTree'
-import { getNavTreeIndent, getNavTreeNodeKey } from '../../../../src/helpers/sidebarNavTree'
+import { getNavTreeNodeKey } from '../../../../src/helpers/sidebarNavTree'
+import { getTreeIndent } from '@opencloud-eu/design-system/helpers'
 import { navTreeDragDataType } from '../../../../src/helpers/sidebarNavTreeDrop'
 
 const { moveResources } = vi.hoisted(() => ({ moveResources: vi.fn() }))
@@ -73,9 +74,9 @@ function prepareDrag(draggedResources: Resource[], { isMovable = true } = {}) {
 }
 
 const selectors = {
-  row: '.oc-nav-tree-node-row',
-  toggle: '.oc-nav-tree-node-toggle',
-  children: '.oc-nav-tree-node-children',
+  row: '.oc-tree-item-row',
+  toggle: '.oc-tree-item-toggle',
+  children: '.oc-tree-item-children',
   item: '[role="treeitem"]'
 }
 
@@ -201,7 +202,7 @@ describe('NavTreeNode', () => {
   it('indents the row by its level', () => {
     const { wrapper } = getWrapper({ resource: folder('/a'), level: 6 })
     expect(wrapper.find<HTMLElement>(selectors.row).element.getAttribute('style')).toContain(
-      getNavTreeIndent(6)
+      getTreeIndent(6)
     )
   })
   describe('aria', () => {

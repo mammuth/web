@@ -68,7 +68,7 @@ function focused() {
   return document.activeElement?.textContent.trim()
 }
 
-describe('useNavTreeKeyboard', () => {
+describe('keyboard support of the nav trees', () => {
   let wrapper: VueWrapper
 
   afterEach(() => {
@@ -94,7 +94,7 @@ describe('useNavTreeKeyboard', () => {
     it('makes the current location the tab stop again when its branch got shown again', async () => {
       wrapper = await getWrapper({ driveAliasAndItem: 'personal/admin/a/a2' })
       expect(tabStops(wrapper)).toEqual(['a2'])
-      const toggleOfA = () => wrapper.findAll('.oc-nav-tree-node-toggle')[0]
+      const toggleOfA = () => wrapper.findAll('.oc-tree-item-toggle')[0]
 
       await toggleOfA().trigger('click')
       await flushPromises()
@@ -234,7 +234,7 @@ describe('useNavTreeKeyboard', () => {
     await press(wrapper, 'a2', 'ArrowRight')
     item(wrapper, 'a2x').element.focus()
 
-    await wrapper.findAll('.oc-nav-tree-node-toggle')[0].trigger('click')
+    await wrapper.findAll('.oc-tree-item-toggle')[0].trigger('click')
     await flushPromises()
 
     expect(focused()).toBe('a')
@@ -287,7 +287,7 @@ describe('useNavTreeKeyboard', () => {
     await press(wrapper, 'a', 'ArrowRight')
     item(wrapper, 'a1').element.focus()
 
-    await wrapper.find('.oc-nav-tree-node-toggle').trigger('click')
+    await wrapper.find('.oc-tree-item-toggle').trigger('click')
     await flushPromises()
 
     expect(focused()).toBe('a')
