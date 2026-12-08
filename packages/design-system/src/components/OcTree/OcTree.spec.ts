@@ -1,5 +1,5 @@
 import { defaultPlugins, mount } from '@opencloud-eu/web-test-helpers'
-import { flushPromises, RouterLinkStub, VueWrapper } from '@vue/test-utils'
+import { flushPromises, VueWrapper } from '@vue/test-utils'
 import { defineComponent, ref } from 'vue'
 import OcTree from './OcTree.vue'
 import OcTreeItem from './OcTreeItem.vue'
@@ -7,32 +7,41 @@ import OcTreeItem from './OcTreeItem.vue'
 const Tree = defineComponent({
   components: { OcTree, OcTreeItem },
   setup() {
+    const selected = ref('b')
     const expanded = ref(false)
-    return { expanded }
+    return { selected, expanded }
   },
   template: `
     <oc-tree>
       <oc-tree-item
-        :to="{ path: '/a' }"
         :level="0"
         :posinset="1"
         :setsize="2"
         :is-expanded="expanded"
+        :is-selected="selected === 'a'"
         @expand="expanded = true"
         @collapse="expanded = false"
+        @select="selected = 'a'"
       >
         a
         <template #children>
-          <oc-tree-item :to="{ path: '/a/a1' }" :level="1" :is-expandable="false">a1</oc-tree-item>
+          <oc-tree-item
+            :level="1"
+            :is-expandable="false"
+            :is-selected="selected === 'a1'"
+            @select="selected = 'a1'"
+          >
+            a1
+          </oc-tree-item>
         </template>
       </oc-tree-item>
       <oc-tree-item
-        :to="{ path: '/b' }"
         :level="0"
         :posinset="2"
         :setsize="2"
         :is-expandable="false"
-        is-current
+        :is-selected="selected === 'b'"
+        @select="selected = 'b'"
       >
         b
       </oc-tree-item>
@@ -61,10 +70,7 @@ describe('OcTree', () => {
   let wrapper: VueWrapper
 
   beforeEach(async () => {
-    wrapper = mount(Tree, {
-      attachTo: document.body,
-      global: { plugins: defaultPlugins(), stubs: { RouterLink: RouterLinkStub } }
-    })
+    wrapper = mount(Tree, { attachTo: document.body, global: { plugins: defaultPlugins() } })
     await flushPromises()
   })
   afterEach(() => {
@@ -83,11 +89,6 @@ describe('OcTree', () => {
   it('only marks items that can have children as expandable', () => {
     expect(item(wrapper, 'a').attributes('aria-expanded')).toBe('false')
     expect(item(wrapper, 'b').attributes('aria-expanded')).toBeUndefined()
-  })
-  it('marks the current location, which is the tab stop', () => {
-    expect(item(wrapper, 'b').attributes('aria-current')).toBe('location')
-    expect(item(wrapper, 'b').element.tabIndex).toBe(0)
-    expect(item(wrapper, 'a').element.tabIndex).toBe(-1)
   })
   it('shows the children of an expanded item in a group owned by it', async () => {
     await wrapper.find('.oc-tree-item-toggle').trigger('click')
@@ -110,9 +111,55 @@ describe('OcTree', () => {
     await press(wrapper, 'a', 'ArrowLeft')
     expect(item(wrapper, 'a').attributes('aria-expanded')).toBe('false')
   })
-  it('leaves Enter to the link', async () => {
-    const event = await press(wrapper, 'a', 'Enter')
 
-    expect(event.defaultPrevented).toBe(false)
+  describe('selection', () => {
+    it('marks the selected item, which is the tab stop', () => {
+      expect(item(wrapper, 'b').attributes('aria-selected')).toBe('true')
+      expect(item(wrapper, 'a').attributes('aria-selected')).toBe('false')
+      expect(item(wrapper, 'b').element.tabIndex).toBe(0)
+      expect(item(wrapper, 'a').element.tabIndex).toBe(-1)
+    })
+    it('selects an item on click', async () => {
+      await item(wrapper, 'a').trigger('click')
+
+      expect(item(wrapper, 'a').attributes('aria-selected')).toBe('true')
+      expect(item(wrapper, 'b').attributes('aria-selected')).toBe('false')
+    })
+    it.each(['Enter', ' '])('selects the focused item with the key "%s"', async (key) => {
+      const event = await press(wrapper, 'a', key)
+
+      expect(item(wrapper, 'a').attributes('aria-selected')).toBe('true')
+      expect(event.defaultPrevented).toBe(true)
+    })
+    it('moves the focus without changing the selection', async () => {
+      await press(wrapper, 'b', 'ArrowUp')
+
+      expect(document.activeElement.textContent.trim()).toBe('a')
+      expect(item(wrapper, 'b').attributes('aria-selected')).toBe('true')
+    })
+  })
+
+  describe('items with a route', () => {
+    it('are links that cannot be selected', async () => {
+      const linkWrapper = mount(
+        {
+          components: { OcTree, OcTreeItem },
+          template: `<oc-tree><oc-tree-item :level="0" :to="{ path: '/a' }" is-current>a</oc-tree-item></oc-tree>`
+        },
+        {
+          attachTo: document.body,
+          global: { plugins: defaultPlugins(), renderStubDefaultSlot: true }
+        }
+      )
+      await flushPromises()
+      const link = linkWrapper.find('[role="treeitem"]')
+
+      expect(link.attributes('aria-selected')).toBeUndefined()
+      expect(link.attributes('aria-current')).toBe('location')
+      const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      link.element.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(false)
+      linkWrapper.unmount()
+    })
   })
 })

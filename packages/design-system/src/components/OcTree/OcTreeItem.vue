@@ -14,6 +14,7 @@
         tabindex="-1"
         aria-hidden="true"
         class="oc-tree-item-toggle size-6 shrink-0 rounded-md text-role-on-surface-variant"
+        :class="{ invisible: !hasToggle }"
         @mousedown.prevent
         @click="toggle"
       >
@@ -27,21 +28,25 @@
           :class="isExpanded ? 'rotate-90' : 'rtl:-scale-x-100'"
         />
       </oc-button>
-      <router-link
+      <component
+        :is="to ? 'router-link' : 'div'"
         ref="item"
         :to="to"
         role="treeitem"
         draggable="false"
         class="oc-tree-item-link flex min-w-0 grow items-center gap-2.5 py-1 text-base text-inherit"
+        :class="{ 'cursor-pointer': isSelectable }"
         :aria-level="level + 1"
         :aria-setsize="setsize"
         :aria-posinset="posinset"
         :aria-expanded="isExpandable ? isExpanded : undefined"
         :aria-current="isCurrent ? 'location' : undefined"
+        :aria-selected="isSelectable ? isSelected : undefined"
         :aria-owns="isExpanded && $slots.children ? groupId : undefined"
+        v-on="itemListeners"
       >
         <slot />
-      </router-link>
+      </component>
     </div>
     <oc-list
       v-if="isExpanded && $slots.children"
@@ -89,9 +94,9 @@ export interface Props {
    */
   setsize?: number
   /**
-   * @docs The route the item links to.
+   * @docs The route the item links to. Items without a route can be selected instead.
    */
-  to: RouteLocationRaw
+  to?: RouteLocationRaw
   /**
    * @docs Determines if the children of the item are shown.
    * @default false
@@ -103,6 +108,11 @@ export interface Props {
    */
   isExpandable?: boolean
   /**
+   * @docs Determines if the item shows the control that expands and collapses it. Without it the item keeps the space, so the items of a level stay aligned.
+   * @default true
+   */
+  hasToggle?: boolean
+  /**
    * @docs Determines if the children of the item are being loaded.
    * @default false
    */
@@ -112,6 +122,11 @@ export interface Props {
    * @default false
    */
   isCurrent?: boolean
+  /**
+   * @docs Determines if the item is selected. Only applies to items without a route.
+   * @default false
+   */
+  isSelected?: boolean
   /**
    * @docs Determines if the item is highlighted, e.g. as the target of a drop.
    * @default false
@@ -132,6 +147,10 @@ export interface Emits {
    * @docs Emitted when the item is supposed to hide its children.
    */
   (e: 'collapse'): void
+  /**
+   * @docs Emitted when an item without a route gets selected.
+   */
+  (e: 'select'): void
 }
 
 export interface Slots {
@@ -152,11 +171,13 @@ const {
   level,
   posinset = 1,
   setsize = 1,
-  to,
+  to = undefined,
   isExpanded = false,
   isExpandable = true,
+  hasToggle = true,
   isLoading = false,
   isCurrent = false,
+  isSelected = false,
   isHighlighted = false,
   tooltip = undefined
 } = defineProps<Props>()
@@ -175,12 +196,21 @@ function toggle() {
   emit('expand')
 }
 
-// only the current location stands out. secondary-container is left for highlighted items.
+// an item without a route can be selected instead of followed
+const isSelectable = computed(() => !to)
+
+function select() {
+  emit('select')
+}
+
+const itemListeners = computed(() => (unref(isSelectable) ? { click: select } : {}))
+
+// only the current or selected item stands out. secondary-container is left for highlighted ones.
 const rowClass = computed(() => {
   if (isHighlighted) {
     return 'oc-tree-item-highlighted !bg-role-secondary-container text-role-on-secondary-container'
   }
-  if (isCurrent) {
+  if (isCurrent || (unref(isSelectable) && isSelected)) {
     return 'active bg-role-surface text-role-on-surface outline outline-role-surface-container-highest'
   }
   return 'text-role-on-surface-variant hover:bg-role-surface-container-highest'
@@ -189,25 +219,26 @@ const rowClass = computed(() => {
 // the tree handles the keyboard, the chevron is for the mouse only
 const tree = useTreeContext()
 const row = useTemplateRef<HTMLElement>('row')
-const item = useTemplateRef<ComponentPublicInstance>('item')
+const item = useTemplateRef<ComponentPublicInstance | HTMLElement>('item')
 let itemElement: HTMLElement | null = null
 
 onMounted(() => {
-  itemElement = unref(item)?.$el
+  const element = unref(item)
+  itemElement = element instanceof HTMLElement ? element : element?.$el
   tree?.register(itemElement, {
     isParent: () => isExpandable,
     isExpanded: () => isExpanded,
     expand: () => emit('expand'),
-    collapse: () => emit('collapse')
+    collapse: () => emit('collapse'),
+    get select() {
+      return unref(isSelectable) ? select : undefined
+    }
   })
 })
 onBeforeUnmount(() => {
   tree?.unregister(itemElement)
 })
-watch(
-  () => isCurrent,
-  () => tree?.updateTabStop()
-)
+watch([() => isCurrent, () => isSelected], () => tree?.updateTabStop())
 
 defineExpose({ row })
 </script>

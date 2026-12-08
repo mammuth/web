@@ -1,18 +1,20 @@
 import { inject, InjectionKey, MaybeRefOrGetter, nextTick, provide, toValue } from 'vue'
 
 export interface TreeItemControls {
-  /** whether the item can have children, folders known to have no subfolders are end nodes */
+  /** whether the item can have children, items known to have none are end nodes */
   isParent: () => boolean
   isExpanded: () => boolean
   expand: () => void
   collapse: () => void
+  /** selects the item, left out for items that are links */
+  select?: () => void
 }
 
 export interface TreeContext {
   /** registers the treeitem element of a node, so the keyboard can expand and collapse it */
   register: (item: HTMLElement, controls: TreeItemControls) => void
   unregister: (item: HTMLElement) => void
-  /** gets called when the current location changed, it's the tab stop when tabbing into the tree */
+  /** gets called when the current or selected item changed, it's the tab stop when tabbing into the tree */
   updateTabStop: () => void
 }
 
@@ -23,6 +25,9 @@ interface TreeKeyContext {
   itemControls: TreeItemControls
 }
 
+/** handles a key for an item, false leaves the key to the browser */
+type TreeKeyHandler = (context: TreeKeyContext) => boolean | void
+
 const treeKey: InjectionKey<TreeContext> = Symbol('ocTree')
 
 function getLevel(item: HTMLElement) {
@@ -30,10 +35,11 @@ function getLevel(item: HTMLElement) {
 }
 
 /**
- * Keyboard support of a tree, following the navigation treeview pattern of the WAI-ARIA
- * authoring practices: the arrow keys, Home and End move between the visible items and expand or
- * collapse them, Enter follows the link. The tree is a single tab stop (roving tabindex): the item
- * focused last while the focus is in the tree, otherwise the current location or the first item.
+ * Keyboard support of a tree, following the treeview patterns of the WAI-ARIA authoring practices:
+ * the arrow keys, Home and End move between the visible items and expand or collapse them, Enter
+ * follows the link of an item or selects it, like Space. The tree is a single tab stop (roving
+ * tabindex): the item focused last while the focus is in the tree, otherwise the current location,
+ * the selected item or the first item.
  */
 export function useTreeKeyboard({ tree }: { tree: MaybeRefOrGetter<HTMLElement | null> }) {
   const controls = new Map<HTMLElement, TreeItemControls>()
@@ -88,6 +94,7 @@ export function useTreeKeyboard({ tree }: { tree: MaybeRefOrGetter<HTMLElement |
     const tabStop =
       (focusedItem && items.includes(focusedItem) && focusedItem) ||
       items.find((item) => item.getAttribute('aria-current') === 'location') ||
+      items.find((item) => item.getAttribute('aria-selected') === 'true') ||
       items[0]
     items.forEach((item) => {
       item.tabIndex = item === tabStop ? 0 : -1
@@ -142,13 +149,23 @@ export function useTreeKeyboard({ tree }: { tree: MaybeRefOrGetter<HTMLElement |
     focusItem(getParentItem(item))
   }
 
-  const keyHandlers: Record<string, (context: TreeKeyContext) => void> = {
+  // Enter on a link follows it
+  function selectItem({ itemControls }: TreeKeyContext) {
+    if (!itemControls.select) {
+      return false
+    }
+    itemControls.select()
+  }
+
+  const keyHandlers: Record<string, TreeKeyHandler> = {
     ArrowDown: ({ items, index }) => focusItem(items[index + 1]),
     ArrowUp: ({ items, index }) => focusItem(items[index - 1]),
     Home: ({ items }) => focusItem(items[0]),
     End: ({ items }) => focusItem(items.at(-1)),
     ArrowRight: expandOrFocusFirstChild,
-    ArrowLeft: collapseOrFocusParent
+    ArrowLeft: collapseOrFocusParent,
+    Enter: selectItem,
+    ' ': selectItem
   }
 
   function onKeydown(event: KeyboardEvent) {
@@ -165,8 +182,15 @@ export function useTreeKeyboard({ tree }: { tree: MaybeRefOrGetter<HTMLElement |
       return
     }
     const items = getItems()
-    handleKey({ item, items, index: items.indexOf(item), itemControls: controls.get(item) })
-    event.preventDefault()
+    const isHandled = handleKey({
+      item,
+      items,
+      index: items.indexOf(item),
+      itemControls: controls.get(item)
+    })
+    if (isHandled !== false) {
+      event.preventDefault()
+    }
   }
 
   function onFocusin(event: FocusEvent) {
