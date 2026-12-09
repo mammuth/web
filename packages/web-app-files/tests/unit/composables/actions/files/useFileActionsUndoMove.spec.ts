@@ -1,3 +1,4 @@
+import { Mock } from 'vitest'
 import { mock } from 'vitest-mock-extended'
 import { unref } from 'vue'
 import { Resource, SpaceResource } from '@opencloud-eu/web-client'
@@ -6,7 +7,14 @@ import {
   getComposableWrapper,
   RouteLocation
 } from '@opencloud-eu/web-test-helpers'
-import { useConfigStore, useMessages, useResourcesStore } from '@opencloud-eu/web-pkg'
+import {
+  eventBus,
+  transferFinishedEventTopic,
+  TransferType,
+  useConfigStore,
+  useMessages,
+  useResourcesStore
+} from '@opencloud-eu/web-pkg'
 import {
   MovedResource,
   useFileActionsUndoMove
@@ -210,6 +218,109 @@ describe('useFileActionsUndoMove', () => {
       expect(mocks.$router.push).toHaveBeenCalledWith({
         params: { driveAliasAndItem: 'personal/source/folder' },
         query: { fileId: '1' }
+      })
+    })
+
+    it('navigates to the new location of the current folder if a folder above it was moved', async () => {
+      const movedResource = getMovedResource({ id: '1', name: 'folder' })
+      movedResource.original.isFolder = movedResource.moved.isFolder = true
+      movedResource.original.storageId = movedResource.moved.storageId = space.id
+      const currentFolder = mock<Resource>({
+        id: 'inner',
+        fileId: 'inner',
+        storageId: space.id,
+        path: '/target/folder/inner'
+      })
+      const { instance, mocks } = getWrapper({ currentFolder })
+      space.getDriveAliasAndItem.mockImplementation(({ path }) => `personal${path}`)
+
+      await unref(instance.actions)[0].handler({
+        space,
+        targetFolder,
+        movedResources: [movedResource]
+      })
+
+      expect(mocks.$router.push).toHaveBeenCalledWith({
+        params: { driveAliasAndItem: 'personal/source/folder/inner' },
+        query: { fileId: 'inner' }
+      })
+    })
+
+    describe('reports the move back like any other move, e.g. for the sidebar folder trees', () => {
+      let listener: Mock<(event: unknown) => void>
+      let token: string
+      beforeEach(() => {
+        listener = vi.fn()
+        token = eventBus.subscribe(transferFinishedEventTopic, listener)
+      })
+      afterEach(() => {
+        eventBus.unsubscribe(transferFinishedEventTopic, token)
+      })
+
+      it('with every requested transfer and the resources that could be moved back', async () => {
+        const { instance, mocks } = getWrapper()
+        const movedA = getMovedResource({ id: '1', name: 'a' })
+        const movedB = getMovedResource({ id: '2', name: 'b', movedName: 'b (1)' })
+        movedA.original.storageId = movedB.original.storageId = space.id
+        mocks.$clientService.webdav.moveFiles.mockImplementation((_, { path }) => {
+          if (path === movedB.moved.path) {
+            return Promise.reject(new Error('precondition failed'))
+          }
+          return Promise.resolve(undefined)
+        })
+        vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+        await unref(instance.actions)[0].handler({
+          space,
+          targetFolder,
+          movedResources: [movedA, movedB]
+        })
+
+        const originalFolder = {
+          id: 'source',
+          storageId: space.id,
+          path: '/source',
+          isFolder: true
+        }
+        expect(listener).toHaveBeenCalledOnce()
+        expect(listener).toHaveBeenCalledWith({
+          transferData: [
+            {
+              resource: movedA.moved,
+              sourceSpace: space,
+              targetSpace: space,
+              targetFolder: originalFolder,
+              path: '/source/a',
+              overwrite: false,
+              transferType: TransferType.MOVE
+            },
+            {
+              resource: movedB.moved,
+              sourceSpace: space,
+              targetSpace: space,
+              targetFolder: originalFolder,
+              path: '/source/b',
+              overwrite: false,
+              transferType: TransferType.MOVE
+            }
+          ],
+          successful: [movedA.original]
+        })
+      })
+
+      it('not if nothing could be moved back', async () => {
+        const { instance, mocks } = getWrapper()
+        mocks.$clientService.webdav.moveFiles.mockRejectedValue(new Error('precondition failed'))
+        vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+        await unref(instance.actions)[0].handler({
+          space,
+          targetFolder,
+          movedResources: [getMovedResource({ id: '1', name: 'a' })]
+        })
+
+        expect(useMessages().showErrorMessage).toHaveBeenCalled()
+        expect(listener).not.toHaveBeenCalled()
       })
     })
 

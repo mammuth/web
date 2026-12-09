@@ -2,12 +2,14 @@ import { computed, unref } from 'vue'
 import { useGettext } from 'vue3-gettext'
 import { storeToRefs } from 'pinia'
 import PQueue from 'p-queue'
-import type { Action } from '@opencloud-eu/web-pkg'
+import type { Action, TransferData } from '@opencloud-eu/web-pkg'
 import {
   canBeMoved,
   createFileRouteOptions,
   isItemInCurrentFolder,
   isSameResource,
+  publishTransferFinished,
+  TransferType,
   useClientService,
   useConfigStore,
   useMessages,
@@ -15,9 +17,10 @@ import {
   useRouter,
   useVaultStore
 } from '@opencloud-eu/web-pkg'
-import { isShareSpaceResource, Resource, SpaceResource } from '@opencloud-eu/web-client'
+import { dirname, isShareSpaceResource, Resource, SpaceResource } from '@opencloud-eu/web-client'
 import { getUndoShortcutLabel } from '../useUndoMessage'
 import { useLocationGuard } from '../useLocationGuard'
+import { isFolderAbove } from '../../../helpers/path'
 
 export type MovedResource = {
   /** the resource at its original location */
@@ -54,6 +57,22 @@ export const useFileActionsUndoMove = () => {
       return
     }
 
+    // the current folder got moved back with a folder above it, e.g. one dragged in a folder tree
+    const movedAboveCurrentFolder = movedResources.find(({ moved }) =>
+      isFolderAbove(moved, unref(currentFolder))
+    )
+    if (movedAboveCurrentFolder) {
+      const { original, moved } = movedAboveCurrentFolder
+      const { path, fileId } = unref(currentFolder)
+      await router.push(
+        createFileRouteOptions(space, {
+          path: `${original.path}${path.slice(moved.path.length)}`,
+          fileId
+        })
+      )
+      return
+    }
+
     if (unref(currentFolder)?.id === targetFolder.id) {
       resourcesStore.removeResources(movedResources.map(({ moved }) => moved))
       return
@@ -82,6 +101,29 @@ export const useFileActionsUndoMove = () => {
         }
         resourcesStore.upsertResource(value)
       })
+  }
+
+  // moving back is a move as well, others follow it like any other one, e.g. the folder trees
+  function publishMovedBack(
+    space: SpaceResource,
+    movedResources: MovedResource[],
+    movedBack: MovedResource[]
+  ) {
+    const transferData = movedResources.map<TransferData>(({ original, moved }) => ({
+      resource: moved,
+      sourceSpace: space,
+      targetSpace: space,
+      targetFolder: {
+        id: original.parentFolderId,
+        storageId: original.storageId,
+        path: dirname(original.path),
+        isFolder: true
+      },
+      path: original.path,
+      overwrite: false,
+      transferType: TransferType.MOVE
+    }))
+    publishTransferFinished({ transferData, successful: movedBack.map(({ original }) => original) })
   }
 
   async function undoMoveHandler({
@@ -115,6 +157,7 @@ export const useFileActionsUndoMove = () => {
 
     const movedBack = results.filter((r) => r.status === 'fulfilled').map(({ value }) => value)
     if (movedBack.length) {
+      publishMovedBack(space, movedResources, movedBack)
       await updateView({ space, targetFolder, movedResources: movedBack })
     }
 
